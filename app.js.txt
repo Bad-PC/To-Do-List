@@ -1,0 +1,151 @@
+// app.js
+const TASKS_KEY = 'todos_v1';
+let tasks = [];
+let currentFilter = 'all';
+
+function loadTasks(){
+  try{
+    const raw = localStorage.getItem(TASKS_KEY);
+    tasks = raw ? JSON.parse(raw) : [];
+  }catch(e){
+    console.error('Could not parse tasks from localStorage', e);
+    tasks = [];
+  }
+}
+
+function saveTasks(){
+  localStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
+}
+
+function generateId(){
+  return Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+}
+
+function escapeHtml(str){
+  return String(str)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;')
+    .replace(/'/g,'&#39;');
+}
+
+function renderTasks(){
+  const list = document.getElementById('todo-list');
+  const count = document.getElementById('task-count');
+  const filtered = tasks.filter(t => {
+    if (currentFilter === 'all') return true;
+    return currentFilter === 'active' ? !t.completed : t.completed;
+  });
+
+  list.innerHTML = filtered.map(t => `
+    <li class="task ${t.completed ? 'completed' : ''}" data-id="${t.id}">
+      <label class="task-left">
+        <input class="toggle" type="checkbox" ${t.completed ? 'checked' : ''} aria-label="Toggle task complete"/>
+        <span class="task-text" tabindex="0">${escapeHtml(t.text)}</span>
+      </label>
+      <div class="task-right">
+        <button class="edit-btn" aria-label="Edit task">✎</button>
+        <button class="delete-btn" aria-label="Delete task">×</button>
+      </div>
+    </li>
+  `).join('');
+
+  count.textContent = `${tasks.filter(t => !t.completed).length} left`;
+}
+
+function addTask(text){
+  const value = text && text.trim();
+  if (!value) return;
+  tasks.push({ id: generateId(), text: value, completed: false, createdAt: Date.now() });
+  saveTasks();
+  renderTasks();
+}
+
+function toggleTask(id){
+  tasks = tasks.map(t => t.id === id ? {...t, completed: !t.completed} : t);
+  saveTasks();
+  renderTasks();
+}
+
+function deleteTask(id){
+  tasks = tasks.filter(t => t.id !== id);
+  saveTasks();
+  renderTasks();
+}
+
+function editTask(id, newText){
+  const value = newText && newText.trim();
+  if (!value) return;
+  tasks = tasks.map(t => t.id === id ? {...t, text: value} : t);
+  saveTasks();
+  renderTasks();
+}
+
+/* Wire up DOM */
+document.addEventListener('DOMContentLoaded', () => {
+  const form = document.getElementById('todo-form');
+  const input = document.getElementById('todo-input');
+  const list = document.getElementById('todo-list');
+  const filters = document.querySelectorAll('.filter-btn');
+
+  loadTasks();
+  renderTasks();
+
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    addTask(input.value);
+    input.value = '';
+    input.focus();
+  });
+
+  // checkbox change via delegation
+  list.addEventListener('change', e => {
+    if (e.target.matches('.toggle')) {
+      const li = e.target.closest('li[data-id]');
+      if (!li) return;
+      toggleTask(li.dataset.id);
+    }
+  });
+
+  // clicks (edit / delete) via delegation
+  list.addEventListener('click', e => {
+    const li = e.target.closest('li[data-id]');
+    if (!li) return;
+    const id = li.dataset.id;
+
+    if (e.target.matches('.delete-btn')) {
+      deleteTask(id);
+      return;
+    }
+
+    if (e.target.matches('.edit-btn')) {
+      const span = li.querySelector('.task-text');
+      const prev = span.textContent;
+      // replace span with input
+      const inputEdit = document.createElement('input');
+      inputEdit.type = 'text';
+      inputEdit.className = 'edit-input';
+      inputEdit.value = prev;
+      span.replaceWith(inputEdit);
+      inputEdit.focus();
+      inputEdit.select();
+
+      // commit on blur or Enter; cancel on Escape
+      const commit = () => editTask(id, inputEdit.value || prev);
+      inputEdit.addEventListener('blur', commit, { once: true });
+      inputEdit.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') inputEdit.blur();
+        if (ev.key === 'Escape') { inputEdit.value = prev; inputEdit.blur(); }
+      });
+    }
+  });
+
+  // filters
+  filters.forEach(btn => btn.addEventListener('click', () => {
+    currentFilter = btn.dataset.filter;
+    filters.forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    renderTasks();
+  }));
+});
